@@ -1,0 +1,58 @@
+name: advisor
+version: "0.2.1"
+description: "主動式顧問：每 N 個工具輪與交付前，由一個獨立的唯讀審閱模型檢查整段對話。零工具、路由 fail-closed、顧問認為沒問題時靜默。另在 plugin-data/advisor/ 保留逐輪步驟帳本。"
+author: "NousResearch (Hermes plugin)"
+kind: standalone
+provides_hooks:
+  - pre_api_request
+  - post_api_request
+  - transform_tool_result
+  - pre_verify
+  - on_session_start
+  - on_session_end
+# Rendered as an automatic settings page in the Desktop app. The same keys can be
+# set from the CLI with `hermes config set auxiliary.advisor.<key> <value>`;
+# these plugin settings take precedence over that block.
+config_schema:
+  reviewer_route:
+    type: str
+    default: ""
+    label: "顧問模型（提供者／模型；第一項空白＝沿用輔助設定）"
+    description: "從清單挑選顧問模型；第一項空白＝沿用 auxiliary.advisor（模型頁可即時挑選）。顧問不掛任何工具，只讀對話、只給建議。"
+    choices:
+      - ""
+      - "minimax-cn/MiniMax-M4"
+      - "minimax-cn/MiniMax-M3.1-Flash"
+      - "deepseek/deepseek-v4-pro"
+      - "deepseek/deepseek-flash"
+      - "534//models/qwen4-abliterated/Qwen4-35B-A3B-abliterated-Mix-33G.gguf"
+  enabled:
+    type: bool
+    default: true
+    label: "啟用顧問審閱"
+    description: "關掉後不再定期巡檢與終審，不必移除外掛。"
+  review_every_steps:
+    type: int
+    default: 10
+    label: "每幾個工具輪巡檢一次"
+    description: "兩個巡檢之間要跑過幾個工具輪；預設 10。單輪同時呼叫多個工具只算一輪。"
+  timeout_seconds:
+    type: int
+    default: 20
+    label: "審閱逾時（秒）"
+    description: "單次審閱的等待上限。外掛 hook 本身 30 秒就逾時、逾時後抑制 60 秒，所以預設 20 秒。若實際路由被降級到別的模型，該次建議會被丟棄。"
+  max_calls_per_turn:
+    type: int
+    default: 8
+    label: "每回合諮詢次數上限"
+    description: "單一使用者回合最多送審幾次，避免長任務把額度燒光。"
+  advice_max_tokens:
+    type: int
+    default: 600
+    label: "巡檢建議 Token 上限"
+    description: "途中巡檢的輸出上限，是主要成本槓桿。"
+  final_advice_max_tokens:
+    type: int
+    default: 900
+    label: "終審建議 Token 上限"
+    description: "交付前終審的輸出上限。"
