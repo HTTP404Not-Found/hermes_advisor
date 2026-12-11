@@ -58,14 +58,45 @@ git clone ssh://git@100.74.211.61:30009/yhw0213/hermes_advisor.git \
 ## 測試
 
 ```bash
-python3 tests/check_routes.py
+cd ~/.hermes/hermes-agent && env -u PYTHONPATH \
+  ./venv/bin/python ~/.hermes/plugins/advisor/tests/check_routes.py
 ```
 
-逐項檢查 `plugin.yaml` 下拉清單裡的每個路由：provider 存在、且模型 id
-**不會被 `hermes_cli.model_normalize` 改名**。已退役的 id（例如
-`deepseek-reasoner`，2026-07-24 起折疊成 `deepseek-flash`）是靜默陷阱——
-呼叫會成功但換成別的模型，守衛看到「實際 ≠ 設定」就把每一次審閱都丟掉，
-外掛看起來開著、實際什麼都不做。本機 provider（模型 id 是檔案路徑）會跳過。
+要用 Hermes 的 venv python：系統 `python3` 沒裝 `ruamel`（`hermes_yaml` dependency），
+且 `PYTHONPATH` 會遮蔽 venv 的套件，所以兩個都要避開。
+
+逐項檢查 `plugin.yaml` 下拉清單裡的每個路由，兩種失敗模式：
+
+1. **靜默改名**——已退役的 id（例如 `deepseek-reasoner`，2026-07-24 起折疊成
+   `deepseek-flash`）仍然解析得出來，呼叫會成功但換成別的模型，守衛看到
+   「實際 ≠ 設定」就把每一次審閱都丟掉，外掛看起來開著、實際什麼都不做。
+2. **供應商根本不服務該 id**——這種 id 不會被改名，只能查供應商自己的目錄。
+   有宣告 `fallback_models` 的 provider 直接查；沒宣告的（`minimax-cn`）用
+   `tests/check_routes.py` 裡 `LIVE_CATALOGUE` 的**帶日期快照**。兩者皆無時
+   印 `UNVERIFIED` 而不是默默算通過，讓覆蓋率缺口保持可見。
+
+快照會過期（供應商會出新模型）：檢查失敗時的意思是「先 live 重驗再更新快照」，
+不一定代表 id 錯。新增路由時請向該 provider 的 `/v1/models` 實查一次。
+
+負面控制（證明守衛真的會紅，不是永遠綠）：
+
+```bash
+ADVISOR_MANIFEST=/tmp/bad_manifest.yaml \
+  ./venv/bin/python tests/check_routes.py   # 預期 rc=1
+```
+
+### 路由驗證狀態（2026-12-12 live 實測）
+
+| 路由 | 目錄來源 | 結論 |
+|---|---|---|
+| `minimax-cn/MiniMax-M4` | `GET /v1/models`（10 個 id） | id 存在 |
+| `minimax-cn/MiniMax-M3.1-Flash` | 同上 | id 存在 |
+| `deepseek/deepseek-v4-pro` | `GET /v1/models` ＋ 真實 chat completion | id 存在且被接受 |
+| `deepseek/deepseek-flash` | 同上 | id 存在且被接受 |
+
+DeepSeek 那兩筆的 chat completion 回 HTTP 200、回應的 `model` 與請求的 id 完全一致
+（無偷偷換模型）。**但回覆內容是空的**——`max_tokens=8` 加上 thinking 模型把額度
+花在推理上，所以那隻證明「id 被伺服器接受」，**不證明模型可用或輸出品質**。
 
 ## Git remote 注意事項
 
